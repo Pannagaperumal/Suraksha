@@ -1,0 +1,52 @@
+policies:
+  - name: no_destructive_db_ops
+    description: Block DELETE/DROP/TRUNCATE on production tables
+    rules:
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: "^(DELETE|DROP|TRUNCATE)"
+        action: BLOCK
+        reason: "Destructive ops on production tables are not allowed"
+
+  - name: financial_threshold
+    description: Escalate large financial transactions for human approval
+    rules:
+      - if:
+          tool: stripe_charge
+          args_match:
+            amount_gt: 500
+        action: REVIEW
+        notify_channel: "#finance-approvals"
+        timeout_seconds: 300
+        reason: "Transactions above $500 require human approval"
+
+  - name: mass_communication
+    description: Block bulk email sends without approval
+    rules:
+      - if:
+          tool: send_email
+          args_match:
+            recipient_count_gt: 10
+        action: REVIEW
+        notify_channel: "#comms-approvals"
+        timeout_seconds: 300
+        reason: "Bulk email requires human sign-off"
+
+  - name: rate_limit_api_calls
+    description: Rate limit external API calls per agent
+    rules:
+      - if:
+          tool: http_request
+        action: ALLOW
+        reason: "HTTP requests are allowed (rate limiting via Redis)"
+
+  - name: block_prod_schema_changes
+    description: Block any DDL on production databases
+    rules:
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: "^(ALTER|CREATE|DROP)"
+        action: BLOCK
+        reason: "Schema changes require a deployment pipeline, not an agent"
