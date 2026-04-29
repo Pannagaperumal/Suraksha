@@ -8,37 +8,34 @@ Think of Suraksha as a **firewall for AI agents** - sitting between your AI agen
 
 ## 🏗️ Architecture Overview
 
-```
-AI Agent (LangChain / AutoGen / custom)
-    │
-    ▼
-[Suraksha SDK] ← Python decorator / callback hook
-    │  intercepts every tool call before execution
-    ▼
-[FastAPI control plane] — /api/v1/evaluate
-    │  receives: agent_id, tool_name, args, session_id
-    ▼
-[OPA policy engine] — evaluates rules against action
-    │  returns: ALLOW / BLOCK / REVIEW + risk_score
-    ▼
-  ALLOW ──────────────────────────────► execute tool
-  BLOCK ──────────────────────────────► raise PolicyViolationError
-  REVIEW ─► [Celery + Redis async queue]
-              │
-              ▼
-          [Slack Bot] ── approval message ──► human
-              │
-         approved / denied
-              │
-              ▼
-         resume or abort agent action
-    │
-    ▼
-[PostgreSQL] — audit log (every action, every decision, always)
-```
+```mermaid
+flowchart TD
+    A["AI Agent (LangChain / AutoGen / custom)"]
+    B["Suraksha SDK<br/>(Python decorator / callback hook)"]
+    C["FastAPI control plane<br/>/api/v1/evaluate"]
+    D["OPA policy engine<br/>Evaluates rules"]
+    E["Execute tool"]
+    F["Raise PolicyViolationError"]
+    G["Celery + Redis async queue"]
+    H["Slack Bot → Human approval"]
+    I["Resume or abort agent action"]
+    J["PostgreSQL audit log"]
 
----
+    A --> B
+    B -->|Intercept tool call| C
+    C -->|Send metadata| D
 
+    D -->|ALLOW| E
+    D -->|BLOCK| F
+    D -->|REVIEW| G
+
+    G --> H
+    H -->|Approved / Denied| I
+
+    E --> J
+    F --> J
+    I --> J
+```
 ## 🚀 Quick Start
 
 ### Prerequisites
@@ -88,58 +85,6 @@ async def delete_records(table: str, where: str):
 ```
 
 That's it! Every call to `delete_records` will now be evaluated by Suraksha before execution.
-
----
-
-## 📁 Project Structure
-
-```
-suraksha/
-├── sdk/                        # Python package customers install
-│   ├── __init__.py
-│   ├── guard.py                # @guard decorator + core intercept logic
-│   ├── callback.py             # LangChain BaseCallbackHandler subclass
-│   ├── client.py               # HTTP client to call control plane
-│   └── exceptions.py           # PolicyViolationError, TimeoutError
-│
-├── api/                        # FastAPI control plane
-│   ├── main.py                 # App entrypoint
-│   ├── routers/
-│   │   ├── evaluate.py         # POST /api/v1/evaluate
-│   │   ├── policies.py         # CRUD for policies
-│   │   └── audit.py            # GET audit log
-│   ├── services/
-│   │   ├── opa.py              # OPA HTTP client
-│   │   ├── risk.py             # Risk scoring logic
-│   │   └── approval.py         # Celery task + Slack notify
-│   ├── models/
-│   │   ├── action.py           # ActionEvent Pydantic model
-│   │   └── policy.py           # Policy Pydantic model
-│   └── db/
-│       ├── database.py         # Async SQLAlchemy engine
-│       └── schema.py           # Table definitions
-│
-├── policy-engine/
-│   ├── policies/
-│   │   └── default.yaml        # Starter policy library
-│   └── compiler/
-│       └── yaml_to_rego.py     # YAML → Rego compiler
-│
-├── slack-bot/
-│   ├── bot.py                  # Bolt app + approval handlers
-│   └── messages.py             # Message templates
-│
-├── examples/                   # Usage examples and demos
-│   ├── basic/                  # Core Suraksha examples
-│   ├── security/               # Security-focused examples
-│   └── langchain/              # LangChain integration
-│
-├── docker-compose.yml
-├── Dockerfile
-└── README.md
-```
-
----
 
 ## 🛡️ Security Policies
 
