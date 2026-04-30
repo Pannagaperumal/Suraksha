@@ -28,6 +28,8 @@ from ..models.action import ActionRequest, EvaluationResponse
 from ..services import approval as approval_svc
 from ..services import opa as opa_svc
 from ..services.risk import score_action
+from ..services import mailer as mailer_svc
+import os
 
 logger = logging.getLogger("suraksha.evaluate")
 router = APIRouter()
@@ -236,6 +238,11 @@ async def evaluate(
             reason=reason,
             channel=notify_channel or "#ai-approvals",
         )
+        # Send email approval if configured
+        approver_email = os.getenv("APPROVAL_EMAIL_TO")
+        if approver_email:
+            # Fire-and-forget; mailer handles logging on failure
+            background_tasks.add_task(mailer_svc.send_approval_email, review_id, approver_email)
 
     # 5. Write audit log (background — never blocks response)
     background_tasks.add_task(

@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse
 from .db.database import engine
 from .db.schema import Base
 from .routers import evaluate, audit, policies
+from .routers import approval as approval_router
+
 
 logging.basicConfig(
     level=logging.INFO,
@@ -85,6 +87,9 @@ async def on_startup():
 app.include_router(evaluate.router, prefix="/api/v1", tags=["evaluate"])
 app.include_router(audit.router, prefix="/api/v1", tags=["audit"])
 app.include_router(policies.router, prefix="/api/v1", tags=["policies"])
+
+# Approval callback router (email)
+app.include_router(approval_router.router)
 
 
 @app.get("/health", tags=["health"])

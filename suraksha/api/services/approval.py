@@ -72,7 +72,35 @@ async def post_slack_approval_request(
     reason: str,
     channel: str,
 ) -> None:
-    """Post an approval request to Slack (async version for FastAPI background tasks)."""
+    """Post an approval request to Slack (async version for FastAPI background tasks).
+
+    Extended: If EMAIL_APPROVAL_ADDRESS is set, also attempt to send an approval email
+    via the mailer module. The mailer is optional and is mocked in tests.
+    """
+    # Try email first if configured
+    email_to = os.getenv("EMAIL_APPROVAL_ADDRESS", "")
+    if email_to:
+        try:
+            # Lazy import so mailer is optional / pluggable
+            from . import mailer
+
+            subject = f"[Suraksha] Approval required: {tool_name}"
+            body = (
+                f"Action requires approval\n\nAgent: {agent_id}\nTool: {tool_name}\nArgs: {args}\n"
+                f"Risk: {risk_score:.2f}\nReason: {reason}\nSession: {session_id}\nReview ID: {review_id}\n"
+                f"Approve: /api/v1/review/{review_id}/approve\nDeny: /api/v1/review/{review_id}/deny\n"
+            )
+            # mailer.send_approval_email may be sync or async; support both
+            send = getattr(mailer, "send_approval_email", None)
+            if send:
+                if asyncio.iscoroutinefunction(send):
+                    await send(review_id=review_id, to_email=email_to, subject=subject, body=body)
+                else:
+                    send(review_id=review_id, to_email=email_to, subject=subject, body=body)
+                # Continue to Slack as well (optional)
+        except Exception:
+            logger.exception("[Suraksha] Failed to send approval email; falling back to Slack")
+
     if not SLACK_BOT_TOKEN:
         # Fallback to terminal prompt for POC
         logger.info("[Suraksha] No Slack token; using terminal prompt for approval.")
