@@ -1,0 +1,67 @@
+# AI Agent Specific Policies
+# Policies tailored for AI agent behavior control
+
+policies:
+  - name: ai_agent_rate_limiting
+    description: Rate limit AI agent tool calls
+    rules:
+      - if:
+          tool: "*"
+        action: ALLOW
+        reason: "Rate limiting handled by Redis-based implementation"
+
+  - name: ai_agent_production_protection
+    description: Additional protections for production environments
+    rules:
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: "^(ALTER|CREATE|DROP)"
+        action: BLOCK
+        reason: "Schema changes require deployment pipeline, not AI agent"
+
+      - if:
+          tool: api_call
+          args_match:
+            endpoint_pattern: "/admin/|/delete/|/bulk/"
+        action: REVIEW
+        notify_channel: "#ops-approvals"
+        timeout_seconds: 600
+        reason: "High-risk API endpoints require human approval"
+
+  - name: ai_agent_data_privacy
+    description: Protect sensitive data from AI agent access
+    rules:
+      - if:
+          tool: read_file
+          args_match:
+            path_pattern: ".*(/private/|/secrets/|/credentials/|\.key|\.pem)"
+        action: BLOCK
+        reason: "Access to private data is blocked"
+
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: "(?i).*(password|secret|token|key|credential).*"
+        action: BLOCK
+        reason: "Queries for sensitive data are blocked"
+
+  - name: ai_agent_code_execution
+    description: Control code execution capabilities
+    rules:
+      - if:
+          tool: execute_code
+          args_match:
+            language: "python"
+            code_pattern: "(os\.system|subprocess\.call|eval|exec)"
+        action: BLOCK
+        reason: "Dangerous code execution patterns are blocked"
+
+      - if:
+          tool: execute_code
+          args_match:
+            language: "shell"
+        action: REVIEW
+        notify_channel: "#security-review"
+        timeout_seconds: 300
+        reason: "Shell code execution requires review"

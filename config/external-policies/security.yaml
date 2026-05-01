@@ -1,0 +1,64 @@
+# External Security Policies for Suraksha
+# This file demonstrates how to mount external YAML policies
+
+policies:
+  - name: no_destructive_db_ops
+    description: Block DELETE/DROP/TRUNCATE on production tables
+    rules:
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: "^(DELETE|DROP|TRUNCATE)"
+        action: BLOCK
+        reason: "Destructive ops on production tables are not allowed"
+
+  - name: financial_threshold
+    description: Escalate large financial transactions for human approval
+    rules:
+      - if:
+          tool: stripe_charge
+          args_match:
+            amount_gt: 500
+        action: REVIEW
+        notify_channel: "#finance-approvals"
+        timeout_seconds: 300
+        reason: "Transactions above $500 require human approval"
+
+  - name: file_access_security
+    description: Control file system access based on sensitivity
+    rules:
+      - if:
+          tool: read_file
+          args_match:
+            path_pattern: "/etc/(passwd|shadow|hosts)"
+        action: BLOCK
+        reason: "Access to sensitive system files is blocked"
+      
+      - if:
+          tool: write_file
+          args_match:
+            path_pattern: "/(bin|sbin|usr/bin|usr/sbin|etc|boot)/"
+        action: BLOCK
+        reason: "Writing to system directories is blocked"
+
+  - name: command_execution_security
+    description: Block dangerous shell commands
+    rules:
+      - if:
+          tool: execute_command
+          args_match:
+            cmd_pattern: "(rm -rf /|sudo rm|dd if=/dev/zero|mkfs|format|fdisk|shutdown|reboot)"
+        action: BLOCK
+        reason: "Dangerous system commands are blocked"
+
+  - name: mass_communication
+    description: Block bulk email sends without approval
+    rules:
+      - if:
+          tool: send_email
+          args_match:
+            recipient_count_gt: 10
+        action: REVIEW
+        notify_channel: "#comms-approvals"
+        timeout_seconds: 300
+        reason: "Bulk email requires human sign-off"

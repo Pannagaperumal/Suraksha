@@ -4,22 +4,20 @@
 
 Think of Suraksha as a **firewall for AI agents** - sitting between your AI agent and every tool it can call (databases, APIs, email, file systems) and deciding: **allow**, **block**, or **escalate to a human**.
 
----
-
 ## 🏗️ Architecture Overview
 
 ```mermaid
 flowchart TD
-    A["AI Agent (LangChain / AutoGen / custom)"]
-    B["Suraksha SDK<br/>(Python decorator / callback hook)"]
-    C["FastAPI control plane<br/>/api/v1/evaluate"]
-    D["OPA policy engine<br/>Evaluates rules"]
-    E["Execute tool"]
-    F["Raise PolicyViolationError"]
-    G["Celery + Redis async queue"]
-    H["Slack Bot → Human approval"]
-    I["Resume or abort agent action"]
-    J["PostgreSQL audit log"]
+    A["AI Agent<br/>(LangChain / AutoGen / custom)"]
+    B["Suraksha SDK<br/>@guard decorator"]
+    C["FastAPI Control Plane<br/>/api/v1/evaluate"]
+    D["OPA Policy Engine<br/>Evaluates rules"]
+    E["Execute Tool"]
+    F["Block Operation"]
+    G["Celery + Redis<br/>Async Queue"]
+    H["Slack Bot<br/>Human Approval"]
+    I["Resume or Abort"]
+    J["PostgreSQL<br/>Audit Log"]
 
     A --> B
     B -->|Intercept tool call| C
@@ -30,50 +28,52 @@ flowchart TD
     D -->|REVIEW| G
 
     G --> H
-    H -->|Approved / Denied| I
+    H -->|Approved/Denied| I
 
     E --> J
     F --> J
     I --> J
 ```
+
 ## 🚀 Quick Start
 
 ### Prerequisites
-
 - Docker and Docker Compose
-- Python 3.8+
-- Node.js 18+ (for dashboard)
+- Python 3.11+
 
 ### Installation
 
-1. **Clone and setup**:
 ```bash
-git clone <repository-url>
+# Clone and setup
+git clone https://github.com/pannagaperumal/suraksha.git
 cd suraksha
-uv sync  # or pip install -e .
+make install
+
+# Start development environment
+make dev-setup
+
+# Configure environment
+cp .env.example .env
+# Edit .env with your configuration
+
+# Run the application
+make run
 ```
 
-2. **Start the control plane**:
+### Quick Start with Docker
+
 ```bash
+# Start all services
 docker-compose up -d
-```
 
-3. **Install the SDK**:
-```bash
-pip install suraksha-sdk
-```
-
-4. **Configure environment**:
-```bash
-export SURAKSHA_API_URL="http://localhost:8000"
-export SURAKSHA_API_KEY="dev-key"
-export OPENAI_API_KEY="your-openai-key"  # for LangChain examples
+# Check health
+curl http://localhost:8000/health
 ```
 
 ### Your First Protected Function
 
 ```python
-from suraksha.sdk.guard import guard
+from src.suraksha.sdk.guard import guard
 
 @guard(
     policy="no_destructive_db_ops",
@@ -86,88 +86,48 @@ async def delete_records(table: str, where: str):
 
 That's it! Every call to `delete_records` will now be evaluated by Suraksha before execution.
 
-## 🛡️ Security Policies
+## � Usage Examples
 
-### Policy Definition (YAML)
-
-```yaml
-policies:
-  - name: no_destructive_db_ops
-    description: Block DELETE/DROP/TRUNCATE on production tables
-    rules:
-      - if:
-          tool: database_query
-          args_match:
-            query_pattern: "^(DELETE|DROP|TRUNCATE)"
-            table_prefix: "prod_"
-        action: BLOCK
-        reason: "Destructive ops on production tables are not allowed"
-
-  - name: financial_threshold
-    description: Escalate large financial transactions for human approval
-    rules:
-      - if:
-          tool: stripe_charge
-          args_match:
-            amount_gt: 500
-        action: REVIEW
-        notify_channel: "#finance-approvals"
-        timeout_seconds: 300
-        reason: "Transactions above $500 require human approval"
-```
-
-### Built-in Policy Types
-
-| Policy Type | Use Case | Default Action |
-|-------------|----------|----------------|
-| `database_security` | SQL injection, destructive ops | BLOCK |
-| `financial_threshold` | Payment amount limits | REVIEW |
-| `mass_communication` | Bulk email prevention | REVIEW |
-| `rate_limiting` | API call frequency | BLOCK |
-| `production_protection` | Production environment safeguards | BLOCK |
-
----
-
-## 🎯 Use Cases
-
-### 1. Database Operations
+### Database Protection
 
 ```python
+from src.suraksha.sdk.guard import guard
+
 @guard(policy="database_security")
 async def execute_query(query: str, database: str):
     return await db.execute(query)
 
-# ✅ Allowed
+# ✅ Allowed - Safe SELECT
 await execute_query("SELECT * FROM users", "production")
 
-# ❌ Blocked
+# ❌ Blocked - Destructive operation
 await execute_query("DROP TABLE users", "production")
 ```
 
-### 2. Financial Transactions
+### Financial Controls
 
 ```python
 @guard(policy="financial_threshold", require_approval_above_risk=0.5)
 async def charge_payment(amount: int, customer_id: str):
     return await stripe.charge(amount, customer_id)
 
-# ✅ Allowed (small amount)
+# ✅ Allowed - Small amount
 await charge_payment(5000, "cust_123")  # $50
 
-# ⏰ Requires approval (large amount)
+# ⏰ Requires approval - Large amount
 await charge_payment(15000, "cust_456")  # $150
 ```
 
-### 3. AI Agent Integration
+### AI Agent Integration
 
 ```python
-from suraksha.sdk.callback import SurakshaCallbackHandler
+from src.suraksha.sdk.callback import SurakshaCallbackHandler
 
 # Add to LangChain agent
 agent = AgentExecutor(
     agent=agent,
     tools=tools,
-    callbacks=[SurakshaCallbackHandler()]
+    callbacks=[SurakshaCallbackHandler(agent_id="my-agent")]
 )
 
 # Agent automatically protected
@@ -175,279 +135,85 @@ response = agent.invoke({"input": "Delete all production users"})
 # → Blocked by Suraksha with detailed explanation
 ```
 
----
-
-## 📊 Risk Scoring
-
-Suraksha evaluates risk using multiple signals:
-
-| Signal | Low Risk (→ 0) | High Risk (→ 1) |
-|--------|---------------|-----------------|
-| **Reversibility** | Read, SELECT | DELETE, DROP, TRUNCATE |
-| **Blast Radius** | Single record | All records / bulk |
-| **Environment** | dev / staging | production |
-| **Tool Category** | read-only API | write / destructive API |
-| **Rate** | First call | Rate limit threshold |
-| **Time** | Business hours | Off-hours / weekend |
-
-**Risk Score Formula:**
-```python
-score = (
-    reversibility_score * 0.35 +
-    blast_radius_score * 0.25 +
-    environment_score * 0.20 +
-    tool_category_score * 0.15 +
-    time_score * 0.05
-)
-```
-
----
-
-## 🔧 Configuration
-
-### Environment Variables
-
-```bash
-# Required
-SURAKSHA_API_URL=http://localhost:8000
-SURAKSHA_API_KEY=your-api-key
-
-# Optional
-OPENAI_API_KEY=your-openai-key          # For LangChain examples
-SLACK_BOT_TOKEN=xoxb-your-slack-token   # For approval workflows
-LOG_LEVEL=INFO                          # DEBUG, INFO, WARNING, ERROR
-REDIS_URL=redis://localhost:6379        # Custom Redis URL
-DATABASE_URL=postgresql://user:pass@localhost/suraksha
-```
-
-### Docker Compose Services
-
-```yaml
-services:
-  api:        # FastAPI on port 8000
-  opa:        # OPA on port 8181  
-  postgres:   # PostgreSQL on port 5432
-  redis:      # Redis on port 6379
-  celery:     # Celery worker
-  slack-bot:  # Bolt app for approvals
-```
-
----
-
-## 📈 Monitoring & Auditing
-
-### Audit Trail
-
-Every action is logged with complete context including agent ID, tool used, decision made, risk score, and timestamp. All data is stored in PostgreSQL with full audit history.
-
-### Key Metrics
-
-- **Security Events**: Blocked vs allowed operations
-- **Risk Scores**: Distribution by policy and agent
-- **Approval Workflows**: Pending/approved/denied requests
-- **Performance**: Decision latency and throughput
-
----
-
-## 🚨 Approval Workflows
-
-When an action requires human review:
-
-### Slack Integration
-
-```
-🔍 Action requires approval
-
-Agent:    agent-abc123
-Tool:     stripe_charge
-Args:     amount=750, customer=cus_xyz, description="Refund"
-Risk:     0.81 / 1.0
-Reason:   Transaction above $500 threshold
-Session:  sess-xyz
-Time:     2026-04-29 14:32 UTC
-
-[  ✅ Approve  ]   [  ❌ Deny  ]
-
-Timeout: auto-denied in 5 minutes
-```
-
-### Approval Process Flow
-
-1. **REVIEW Decision** → Slack notification sent
-2. **Human Review** → Approve or deny via Slack buttons
-3. **Agent Resumes** → Continues or aborts based on decision
-4. **Audit Log** → Complete record stored in database
-
----
-
-## 🧪 Examples
-
-### Basic Usage
-
-```bash
-cd examples/basic
-uv run test_guard.py
-```
-
-### Security-Enhanced LangChain Agent
-
-```bash
-cd examples/security
-uv run security_langchain_agent.py
-```
-
-### LangChain Integration
-
-```bash
-cd examples/langchain
-uv run langchain_agent_example.py
-```
-
-See [examples/README.md](examples/README.md) for detailed examples.
-
----
-
-## 🔧 Development
-
-### Local Development Setup
-
-```bash
-# Clone repository
-git clone <repository-url>
-cd suraksha
-
-# Install dependencies
-uv sync
-
-# Start services
-docker-compose up -d
-
-# Run tests
-pytest
-
-# Run with coverage
-pytest --cov=suraksha --cov-report=html
-```
-
-### Code Quality
-
-- **Python**: async/await throughout, Pydantic v2, type hints
-- **FastAPI**: dependency injection, background tasks
-- **Tests**: pytest + pytest-asyncio, 80%+ coverage target
-- **Error Handling**: fail open with logging if control plane unreachable
-- **Latency**: ALLOW decisions < 20ms P99, Redis caching enabled
-
-### Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Add tests for new functionality
-4. Ensure all tests pass
-5. Submit a pull request
-
----
-
-## 📚 API Reference
-
-### SDK Methods
-
-#### `@guard` Decorator
+### Advanced Guard Configuration
 
 ```python
 @guard(
-    policy: str | List[str],
-    require_approval_above_risk: float = 0.5,
-    rate_limit: str = "100/hour",
-    timeout: int = 300,
-    fallback_action: str = "block"
+    policy=["database_security", "production_protection"],
+    require_approval_above_risk=0.7,
+    rate_limit="100/hour",
+    extra_context={"team": "engineering", "project": "user-service"}
 )
-async def protected_function(*args, **kwargs):
-    pass
+async def critical_operation(operation: str, target: str):
+    """High-risk operation requiring multiple policy checks."""
+    return await execute_operation(operation, target)
 ```
 
-#### Control Plane API
+## � Documentation
 
-**POST /api/v1/evaluate**
-```json
-{
-  "agent_id": "agent-abc123",
-  "session_id": "sess-xyz", 
-  "tool_name": "database_query",
-  "args": { "query": "SELECT * FROM users" },
-  "context": { "environment": "production" }
-}
+- **[Deployment Guide](docs/DEPLOYMENT.md)** - Policy configuration and deployment
+- **[Architecture](docs/ARCHITECTURE.md)** - System design and components
+- **[Contributing](docs/CONTRIBUTING.md)** - Development guidelines
+- **[Examples](docs/examples/)** - Code examples and tutorials
+- **[Configuration](config/)** - Policy definitions and settings
+
+## 🛡️ Key Features
+
+- **Policy-Based Control**: Define security policies in YAML
+- **Risk Assessment**: Multi-factor risk scoring
+- **Human-in-the-Loop**: Approval workflows via Slack
+- **Audit Trail**: Complete logging of all actions
+- **LangChain Integration**: Drop-in protection for AI agents
+- **Rate Limiting**: Prevent abuse and throttling
+- **Multi-Environment**: Development, staging, production support
+
+## 🎯 Use Cases
+
+- **Database Operations**: Block destructive SQL queries
+- **Financial Transactions**: Escalate large payments for approval
+- **File System Access**: Prevent unauthorized file operations
+- **API Calls**: Rate limit and validate external requests
+- **AI Agent Safety**: Add guardrails to autonomous agents
+
+## 🔧 Development
+
+```bash
+# Run tests
+make test
+
+# Code formatting
+make format
+
+# Linting
+make lint
+
+# Clean up
+make clean
 ```
 
-**Response:**
-```json
-{
-  "decision": "allow",
-  "reason": "Safe SELECT operation",
-  "risk_score": 0.2,
-  "policy_matched": "database_security",
-  "latency_ms": 8
-}
-```
+## 📦 Project Structure
 
----
+```
+suraksha/
+├── src/suraksha/          # Main source code
+├── config/                # Configuration files
+├── docs/                  # Documentation
+├── tests/                 # Test suite
+├── scripts/               # Utility scripts
+├── deployments/          # Docker configurations
+└── examples/             # Usage examples
+```
 
 ## 🚀 Deployment
 
-### Railway (Recommended for POC)
+- **Development**: `make dev-setup`
+- **Staging**: `./scripts/deploy.sh staging`
+- **Production**: `./scripts/deploy.sh production`
 
-```bash
-# Install Railway CLI
-npm install -g @railway/cli
+## 📄 License
 
-# Login and deploy
-railway login
-railway up
-```
+MIT License - see [LICENSE](LICENSE) file for details.
 
-### Docker
+---
 
-```bash
-# Build image
-docker build -t suraksha .
-
-# Run with docker-compose
-docker-compose up -d
-```
-
-## 🛠️ Troubleshooting
-
-### Common Issues
-
-**Connection Errors**
-```bash
-# Check if control plane is running
-curl http://localhost:8000/health
-
-# Verify API key
-curl -H "X-API-Key: dev-key" http://localhost:8000/api/v1/policies
-```
-
-**Policy Violations**
-- Review policy definitions in `policy-engine/policies/`
-- Check risk thresholds in guard configuration
-- Verify agent context and arguments
-
-**Approval Timeouts**
-- Increase timeout in guard configuration
-- Check Slack bot connectivity
-- Verify approver availability
-
-### Debug Mode
-
-```python
-import logging
-logging.basicConfig(level=logging.DEBUG)
-
-# Enable verbose agent execution
-agent_executor = AgentExecutor(
-    agent=agent,
-    tools=tools,
-    verbose=True
-)
-```
-**Built with ❤️ for secure AI automation**# Suraksha
+**Built with ❤️ for secure AI automation**
