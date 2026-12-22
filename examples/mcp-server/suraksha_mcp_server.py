@@ -22,8 +22,7 @@ from typing import Any
 
 # Import Suraksha components
 try:
-    from src.suraksha.sdk.guard import guard, set_agent_context
-    from src.suraksha.sdk.exceptions import PolicyViolationError
+    from suraksha.sdk import SurakshaError, guard, set_agent_context
 except ImportError:
     print("Error: Suraksha SDK not installed. Install with: pip install -e .")
     sys.exit(1)
@@ -54,9 +53,8 @@ class SurakshaMCPServer:
         }
 
     @guard(
-        policy="file_access_security",
         require_approval_above_risk=0.6,
-        extra_context={"tool_category": "file_operations"}
+        context={"tool_category": "file_operations"}
     )
     async def read_file(self, path: str) -> str:
         """
@@ -93,9 +91,8 @@ class SurakshaMCPServer:
             return f"Error reading file: {type(e).__name__}: {e}"
 
     @guard(
-        policy="file_write_protection", 
         require_approval_above_risk=0.7,
-        extra_context={"tool_category": "file_operations", "destructive": True}
+        context={"tool_category": "file_operations", "destructive": True}
     )
     async def write_file(self, path: str, content: str) -> str:
         """
@@ -136,9 +133,8 @@ class SurakshaMCPServer:
             return f"Error writing file: {type(e).__name__}: {e}"
 
     @guard(
-        policy="command_execution_security",
         require_approval_above_risk=0.8,
-        extra_context={"tool_category": "system_commands", "destructive": True}
+        context={"tool_category": "system_commands", "destructive": True}
     )
     async def execute_command(self, cmd: str) -> str:
         """
@@ -185,9 +181,8 @@ class SurakshaMCPServer:
             return f"Error executing command: {type(e).__name__}: {e}"
 
     @guard(
-        policy="database_security",
         require_approval_above_risk=0.6,
-        extra_context={"tool_category": "database_operations"}
+        context={"tool_category": "database_operations"}
     )
     async def database_query(self, query: str) -> str:
         """
@@ -249,10 +244,10 @@ class SurakshaMCPServer:
             result = await tool_fn(**params)
             logger.info(f"[SUCCESS] Tool {tool_name} completed successfully")
             return {"result": result}
-        except PolicyViolationError as e:
-            logger.warning(f"[BLOCKED] Tool {tool_name} blocked by Suraksha: {e.reason}")
+        except SurakshaError as e:
+            logger.warning(f"[BLOCKED] Tool {tool_name} blocked by Suraksha: {e}")
             return {
-                "error": f"Blocked by security policy: {e.reason}",
+                "error": f"Blocked by security policy: {e}",
                 "policy_violation": True,
                 "risk_score": getattr(e, 'risk_score', None),
                 "policy_name": getattr(e, 'policy_name', None)

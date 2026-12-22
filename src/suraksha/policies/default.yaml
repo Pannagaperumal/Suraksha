@@ -1,0 +1,45 @@
+# The strictest matching rule wins (BLOCK, then REVIEW, then ALLOW), so order does not matter.
+policies:
+  - name: no_destructive_db_ops
+    description: Block statements that delete data
+    rules:
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: '\b(DELETE|DROP|TRUNCATE)\b'
+        action: BLOCK
+        reason: "Destructive database statements are not allowed"
+
+  - name: block_schema_changes
+    description: Block schema changes
+    rules:
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: '\b(ALTER|CREATE)\b'
+        action: BLOCK
+        reason: "Schema changes require a deployment pipeline, not an agent"
+
+  - name: financial_threshold
+    description: Ask a person about large payments
+    rules:
+      - if:
+          tool: stripe_charge
+          args_match:
+            amount_gt: 500
+        action: REVIEW
+        notify_channel: "#finance-approvals"
+        timeout_seconds: 300
+        reason: "Transactions above $500 require human approval"
+
+  - name: mass_communication
+    description: Ask a person about bulk email
+    rules:
+      - if:
+          tool: send_email
+          args_match:
+            recipient_count_gt: 10
+        action: REVIEW
+        notify_channel: "#comms-approvals"
+        timeout_seconds: 300
+        reason: "Bulk email requires human sign-off"
