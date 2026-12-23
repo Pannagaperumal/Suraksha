@@ -1,28 +1,6 @@
 # Mounted by docker-compose.yml. Every *.yaml file in this folder is loaded.
 
 policies:
-  - name: no_destructive_db_ops
-    description: Block DELETE/DROP/TRUNCATE on production tables
-    rules:
-      - if:
-          tool: database_query
-          args_match:
-            query_pattern: '\b(DELETE|DROP|TRUNCATE)\b'
-        action: BLOCK
-        reason: "Destructive ops on production tables are not allowed"
-
-  - name: financial_threshold
-    description: Escalate large financial transactions for human approval
-    rules:
-      - if:
-          tool: stripe_charge
-          args_match:
-            amount_gt: 500
-        action: REVIEW
-        notify_channel: "#finance-approvals"
-        timeout_seconds: 300
-        reason: "Transactions above $500 require human approval"
-
   - name: file_access_security
     description: Control file system access based on sensitivity
     rules:
@@ -49,15 +27,3 @@ policies:
             cmd_pattern: '(rm -rf /|sudo rm|dd if=/dev/zero|mkfs|format|fdisk|shutdown|reboot)'
         action: BLOCK
         reason: "Dangerous system commands are blocked"
-
-  - name: mass_communication
-    description: Block bulk email sends without approval
-    rules:
-      - if:
-          tool: send_email
-          args_match:
-            recipient_count_gt: 10
-        action: REVIEW
-        notify_channel: "#comms-approvals"
-        timeout_seconds: 300
-        reason: "Bulk email requires human sign-off"

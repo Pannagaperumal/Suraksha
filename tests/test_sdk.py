@@ -137,6 +137,44 @@ def test_langchain_tool_is_really_stopped(sdk):
     assert ran == ["SELECT 1"]
 
 
+def test_langchain_plain_text_input_is_checked(sdk):
+    with pytest.raises(PolicyViolationError):
+        lc_query.invoke("DROP TABLE users", config={"callbacks": [SurakshaCallbackHandler("a")]})
+    assert ran == []
+
+
+def test_waiting_does_not_freeze_other_work(monkeypatch):
+    async def slow(self, **action):
+        await asyncio.sleep(0.3)
+
+    monkeypatch.setattr(SurakshaClient, "authorize", slow)
+
+    @tool
+    async def async_tool(x: str) -> str:
+        """Do nothing."""
+        return x
+
+    async def main():
+        call = asyncio.create_task(async_tool.ainvoke({"x": "1"}, config={"callbacks": [SurakshaCallbackHandler("a")]}))
+        ticks = 0
+        while not call.done():
+            await asyncio.sleep(0.01)
+            ticks += 1
+        return ticks
+
+    assert asyncio.run(main()) > 5
+
+
+def test_approval_in_the_last_moment_counts(monkeypatch):
+    monkeypatch.setenv("SURAKSHA_REVIEW_POLL_INTERVAL", "60")
+    answer(
+        monkeypatch,
+        {"decision": "REVIEW", "risk_score": 1, "review_id": "r", "review_timeout_seconds": 0.05, "status": "approved"},
+    )
+    asyncio.run(stripe_charge(900))
+    assert ran == [900]
+
+
 def test_slack_buttons(api, evaluate, monkeypatch):
     from types import SimpleNamespace
 
@@ -144,7 +182,7 @@ def test_slack_buttons(api, evaluate, monkeypatch):
 
     review_id = evaluate("stripe_charge", {"amount": 900})["review_id"]
     event = SimpleNamespace(
-        agent_id="`<!channel>`", tool_name="t", risk_score=0.5, reason="r", args_safe={"a": "x" * 9000}
+        agent_id="`<!channel>`", tool_name="t", risk_score=0.5, reason="r", args_safe={"a": "<p>" * 3000}
     )
     blocks = messages.build_request_blocks(SimpleNamespace(id=review_id, expires_at=now()), event)
     assert "<!channel>" not in str(blocks) and "cut:" in str(blocks)

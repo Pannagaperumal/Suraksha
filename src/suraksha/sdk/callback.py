@@ -21,7 +21,6 @@ from .client import SurakshaClient
 class SurakshaCallbackHandler(BaseCallbackHandler):
     # LangChain logs callback errors and carries on unless this is set. Without it a block does nothing.
     raise_error = True
-    run_inline = True
 
     def __init__(self, agent_id: str, session_id: str | None = None, context: dict[str, Any] | None = None):
         self.agent_id = agent_id

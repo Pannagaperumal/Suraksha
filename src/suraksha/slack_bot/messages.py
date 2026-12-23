@@ -9,10 +9,10 @@ APPROVE = "suraksha_approve"
 DENY = "suraksha_deny"
 
 
-def _plain(text: str, limit: int = 2500) -> str:
+def _plain(text: str, limit: int = 200) -> str:
     """Stop agent-written text from being read as Slack formatting, and say so when it is cut."""
-    text = text if len(text) <= limit else text[:limit] + "\n[cut: open the audit log for the rest]"
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("`", "'")
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("`", "'")
+    return text if len(text) <= limit else text[:limit] + "… [cut: the audit log has the rest]"
 
 
 def _button(label: str, style: str, action_id: str, review_id: str) -> dict[str, Any]:
@@ -25,7 +25,7 @@ def build_request_blocks(review: Any, event: Any) -> list[dict[str, Any]]:
         f"*An AI agent needs approval*\n*Agent:* `{_plain(event.agent_id)}`\n*Tool:* `{_plain(event.tool_name)}`\n"
         f"*Risk:* {event.risk_score:.2f}\n*Reason:* {_plain(event.reason or '')}"
     )
-    args = f"```{_plain(json.dumps(event.args_safe, indent=2))}```"
+    args = f"```{_plain(json.dumps(event.args_safe, indent=2), 2800)}```"
     footer = f"Not allowed if nobody answers by {review.expires_at:%H:%M} UTC."
     buttons = [
         _button("Approve", "primary", APPROVE, review.id),

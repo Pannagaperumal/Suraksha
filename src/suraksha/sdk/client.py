@@ -66,14 +66,15 @@ class SurakshaClient:
 
     async def _wait_for_review(self, review_id: str, timeout: float) -> str:
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            await asyncio.sleep(float(os.getenv("SURAKSHA_REVIEW_POLL_INTERVAL", "3")))
+        interval = float(os.getenv("SURAKSHA_REVIEW_POLL_INTERVAL", "3"))
+        while True:
+            await asyncio.sleep(max(0, min(interval, deadline - time.monotonic())))
+            last_try = time.monotonic() >= deadline
             try:
                 status = (await self.get_approval_result(review_id))["status"]
             except (httpx.HTTPError, ValueError, KeyError):
-                continue  # a short outage must not lose the review
+                status = "unknown"  # a short outage must not lose the review
             if status in ("approved", "denied"):
                 return status
-            if status == "timeout":
-                break
-        raise SurakshaTimeoutError(timeout)
+            if last_try or status == "timeout":
+                raise SurakshaTimeoutError(timeout)

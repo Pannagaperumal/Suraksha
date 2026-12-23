@@ -31,12 +31,21 @@ router = APIRouter()
 BLOCK_RISK = 0.8
 REVIEW_RISK = 0.6
 
-_SECRET_KEYS = re.compile(r"password|secret|token|ssn|credit_card|card_number|cvv|pin|key", re.IGNORECASE)
+# Short words must be a whole part of the name: "pin" must not hide "shipping_address" from the reviewer.
+_SECRET_NAMES = re.compile(
+    r"passw|secret|credential|authorization|cookie|api_?key|auth_?token|credit_?card|card_?number"
+    r"|(^|_)(pin|key|token|ssn|cvv)(_|$)"
+)
+
+
+def _is_secret(name: str) -> bool:
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+", "_", name)  # apiKey and api-key become api_key
+    return bool(_SECRET_NAMES.search(words.lower()))
 
 
 def _hide_secrets(value: Any) -> Any:
     if isinstance(value, dict):
-        return {k: "***" if _SECRET_KEYS.search(str(k)) else _hide_secrets(v) for k, v in value.items()}
+        return {k: "***" if _is_secret(str(k)) else _hide_secrets(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_hide_secrets(v) for v in value]
     return value

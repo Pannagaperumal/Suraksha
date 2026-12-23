@@ -108,7 +108,7 @@ agent.invoke(inputs, config={"callbacks": [SurakshaCallbackHandler(agent_id="my-
 
 ## Write policies
 
-Docker Compose loads every `.yaml` file in `config/policies/`. Changes apply on the next request.
+The [built-in policies](src/suraksha/policies/default.yaml) always apply. Docker Compose adds every `.yaml` file in `config/policies/`, or set `POLICIES_DIR`. Changes apply on the next request, and the strictest rule wins, so your files can tighten the built-in rules but not loosen them.
 
 ```yaml
 policies:
@@ -124,6 +124,8 @@ policies:
         timeout_seconds: 300
         reason: "Transactions above $500 require human approval"
 ```
+
+If a `BLOCK` or `REVIEW` rule names a tool and the field it checks is missing, the rule applies. So use the same argument names in your tools and policies.
 
 An `ALLOW` rule replaces the risk score for that tool, so keep it narrow. For rules that need more logic, use Rego in `config/rego/`.
 
@@ -155,7 +157,7 @@ Measured in December 2026 on a 2019 laptop (Intel i7-9750H), with one API proces
 | `POST /api/v1/evaluate` | Agent | Ask about an action |
 | `GET /api/v1/review/{id}/result` | Agent | Check a review |
 | `POST /api/v1/review/{id}/decide` | Approver | Approve or deny |
-| `GET /api/v1/audit` | Agent | Read the audit log |
+| `GET /api/v1/audit` | Approver | Read the audit log |
 | `GET /api/v1/policies` | Agent | Read the policies |
 
 Full reference: <http://localhost:8000/docs>
@@ -177,3 +179,7 @@ make install
 make lint test    # no Docker needed
 make e2e          # needs Docker
 ```
+
+## License
+
+[MIT](LICENSE)

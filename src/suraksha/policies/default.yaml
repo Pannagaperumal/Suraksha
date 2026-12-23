@@ -20,6 +20,16 @@ policies:
         action: BLOCK
         reason: "Schema changes require a deployment pipeline, not an agent"
 
+  - name: review_database_writes
+    description: Ask a person before changing data or access rights
+    rules:
+      - if:
+          tool: database_query
+          args_match:
+            query_pattern: '\b(UPDATE|INSERT|MERGE|REPLACE|GRANT|REVOKE)\b'
+        action: REVIEW
+        reason: "Changing data or access rights needs human approval"
+
   - name: financial_threshold
     description: Ask a person about large payments
     rules:

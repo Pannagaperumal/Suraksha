@@ -53,7 +53,7 @@ def wait_until_healthy():
 
 
 def events():
-    response = httpx.get(f"{URL}/api/v1/audit", headers={"X-API-Key": os.environ["SURAKSHA_API_KEY"]})
+    response = httpx.get(f"{URL}/api/v1/audit", headers={"X-API-Key": os.environ["SURAKSHA_APPROVER_KEY"]})
     return response.raise_for_status().json()["events"]
 
 

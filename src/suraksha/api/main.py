@@ -48,8 +48,9 @@ async def authenticate(request: Request, call_next):
     start = time.perf_counter()
     path = request.url.path
     if path not in PUBLIC_PATHS:
-        # Agents hold the agent key, so it must never be enough to approve an action.
-        expected = approver_key() if path.endswith("/decide") else agent_key()
+        # Agents hold the agent key. It must not let them approve an action or read what others did.
+        for_people = path.endswith("/decide") or path == "/api/v1/audit"
+        expected = approver_key() if for_people else agent_key()
         given = request.headers.get("X-API-Key", "")
         if not hmac.compare_digest(given.encode(), expected.encode()):
             return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key"})

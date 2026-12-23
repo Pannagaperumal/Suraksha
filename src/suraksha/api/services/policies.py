@@ -37,8 +37,10 @@ def strictest(verdicts: list[Verdict]) -> Verdict:
     return max(verdicts, key=lambda v: SEVERITY[v.decision])
 
 
-def policies_dir() -> Path:
-    return Path(os.getenv("POLICIES_DIR") or DEFAULT_DIR)
+def policies_dirs() -> list[Path]:
+    """The built-in policies always apply. POLICIES_DIR adds to them."""
+    extra = os.getenv("POLICIES_DIR")
+    return [DEFAULT_DIR, Path(extra)] if extra else [DEFAULT_DIR]
 
 
 def _check_rule(rule: Any) -> None:
@@ -89,31 +91,38 @@ _cache: tuple[Any, list[dict[str, Any]]] = (None, [])
 def load_policies() -> list[dict[str, Any]]:
     """Return the current policies, reading the files again when they change."""
     global _cache
-    directory = policies_dir()
-    files = [(p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in sorted(directory.glob("*.yaml"))]
-    signature = (str(directory), files)
+    directories = policies_dirs()
+    files = [p for directory in directories for p in sorted(directory.glob("*.yaml"))]
+    signature = directories, [(p, p.stat().st_mtime_ns, p.stat().st_size) for p in files]
     if signature != _cache[0]:
-        _cache = (signature, _read(directory))
-        logger.info("Loaded %d policies from %s", len(_cache[1]), directory)
+        _cache = (signature, [policy for directory in directories for policy in _read(directory)])
+        logger.info("Loaded %d policies from %s", len(_cache[1]), ", ".join(map(str, directories)))
     return _cache[1]
 
 
-def _matches(condition: dict[str, Any], tool_name: str, args: dict[str, Any]) -> bool:
+def _matches(rule: dict[str, Any], tool_name: str, args: dict[str, Any]) -> bool:
+    condition = rule["if"]
     if condition.get("tool", tool_name) != tool_name:
         return False
+    # A rule that restricts this tool also applies when it can't see the field it checks. Otherwise an
+    # agent could avoid the rule by passing the argument under another name or as plain text.
+    missing_counts = "tool" in condition and rule["action"] != "ALLOW"
     for key, expected in condition.get("args_match", {}).items():
+        value = args.get(key.removesuffix("_pattern").removesuffix("_gt"))
+        if value is None:
+            if missing_counts:
+                continue
+            return False
         if key.endswith("_pattern"):
-            value = args.get(key.removesuffix("_pattern"))
-            if value is None or not re.search(expected, str(value), re.IGNORECASE):
+            if not re.search(expected, str(value), re.IGNORECASE):
                 return False
         elif key.endswith("_gt"):
-            value = args.get(key.removesuffix("_gt"))
             try:
-                if value is None or float(value) <= float(expected):
+                if float(value) <= float(expected):
                     return False
             except (TypeError, ValueError):
                 pass  # a limit that can't be checked ("1,000,000") counts as exceeded
-        elif str(args.get(key, "")) != str(expected):
+        elif str(value) != str(expected):
             return False
     return True
 
@@ -130,6 +139,6 @@ def match(tool_name: str, args: dict[str, Any]) -> Verdict | None:
         )
         for policy in load_policies()
         for rule in policy["rules"]
-        if _matches(rule["if"], tool_name, args)
+        if _matches(rule, tool_name, args)
     ]
     return strictest(found) if found else None

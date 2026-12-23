@@ -22,6 +22,7 @@ def _serialize(event: ActionEvent, review: ReviewRequest | None) -> dict[str, An
         "session_id": event.session_id,
         "tool_name": event.tool_name,
         "args_hash": event.args_hash,
+        "args": event.args_safe,
         "policy_name": event.policy_name,
         "decision": event.decision,
         "risk_score": event.risk_score,

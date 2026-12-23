@@ -6,6 +6,7 @@ from conftest import AGENT, APPROVER
 
 from suraksha.api import keys
 from suraksha.api.db import schema
+from suraksha.api.routers.evaluate import _hide_secrets
 from suraksha.api.services import approval, mailer, opa, policies
 
 CHARGE = {"amount": 900}
@@ -31,7 +32,11 @@ def status(api, review_id):
         ("database_query", {"query": "DROP TABLE users"}, "BLOCK"),
         ("database_query", {"query": "  /* hi */ delete from users"}, "BLOCK"),
         ("database_query", {"query": "SELECT 1; TRUNCATE users"}, "BLOCK"),
+        ("database_query", {"input": "DROP TABLE users"}, "BLOCK"),
+        ("database_query", {"query": "UPDATE users SET role='admin'"}, "REVIEW"),
+        ("database_query", {"query": "GRANT ALL ON users TO bob"}, "REVIEW"),
         ("stripe_charge", {"amount": 501}, "REVIEW"),
+        ("stripe_charge", {"total": 501}, "REVIEW"),
         ("stripe_charge", {"amount": "1,000,000"}, "REVIEW"),
         ("stripe_charge", {"amount": 20}, "ALLOW"),
     ],
@@ -91,6 +96,27 @@ def test_wrong_policy_files_are_errors(tmp_path, monkeypatch, text):
         policies.load_policies()
 
 
+def test_a_missing_field_only_matters_for_a_named_tool(tmp_path, monkeypatch, evaluate):
+    rule = "policies: [{name: n, rules: [{if: {%s args_match: {q_pattern: x}}, action: %s}]}]"
+    write(tmp_path, monkeypatch, rule % ("", "BLOCK"))
+    assert evaluate("t")["decision"] == "ALLOW", "a rule for every tool must not block tools without the field"
+    write(tmp_path, monkeypatch, rule % ("tool: wipe_delete,", "ALLOW"))
+    args = {"note": "UPDATE", "count": 5000}
+    assert evaluate("wipe_delete", args, context={"environment": "production"})["decision"] == "BLOCK"
+
+
+def test_built_in_policies_stay_on(tmp_path, monkeypatch, evaluate):
+    write(tmp_path, monkeypatch, "policies: [{name: n, rules: [{if: {tool: database_query}, action: ALLOW}]}]")
+    assert evaluate("database_query", {"query": "DROP x"})["decision"] == "BLOCK"
+
+
+def test_only_secrets_are_hidden():
+    hidden = ["password", "apiKey", "api-key", "auth_token", "accessToken", "card_number", "pin", "PIN", "X-Api-Key"]
+    shown = ["shipping_address", "keyword", "max_tokens", "monkey", "query"]
+    result = _hide_secrets({"list": [dict.fromkeys(hidden + shown, "x")]})["list"][0]
+    assert [k for k, v in result.items() if v == "***"] == hidden
+
+
 def test_missing_policy_folder_is_an_error(monkeypatch):
     monkeypatch.setenv("POLICIES_DIR", "/does/not/exist")
     with pytest.raises(policies.PolicyError):
@@ -134,7 +160,7 @@ def test_opa_answers(monkeypatch, evaluate, answer, expected):
 
 def test_keys(api, evaluate):
     assert api.post("/api/v1/evaluate", json={}).status_code == 401
-    assert api.get("/api/v1/audit", headers=APPROVER).status_code == 401
+    assert api.get("/api/v1/audit", headers=AGENT).status_code == 401
     review_id = evaluate("stripe_charge", CHARGE)["review_id"]
     assert decide(api, review_id, headers=AGENT) == 401, "an agent must not approve its own action"
     assert status(api, review_id) == "pending"
@@ -156,7 +182,7 @@ def test_review_is_decided_once(api, evaluate):
     assert decide(api, review_id, "denied") == 200
     assert decide(api, review_id, "approved") == 409
     assert status(api, review_id) == "denied"
-    event = api.get("/api/v1/audit", headers=AGENT).json()["events"][0]
+    event = api.get("/api/v1/audit", headers=APPROVER).json()["events"][0]
     assert (event["reviewer_id"], event["reviewer_action"]) == ("maya", "denied")
 
 
