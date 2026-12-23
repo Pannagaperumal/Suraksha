@@ -1,0 +1,29 @@
+# Mounted by docker-compose.yml. Every *.yaml file in this folder is loaded.
+
+policies:
+  - name: file_access_security
+    description: Control file system access based on sensitivity
+    rules:
+      - if:
+          tool: read_file
+          args_match:
+            path_pattern: '/etc/(passwd|shadow|hosts)'
+        action: BLOCK
+        reason: "Access to sensitive system files is blocked"
+      
+      - if:
+          tool: write_file
+          args_match:
+            path_pattern: '/(bin|sbin|usr/bin|usr/sbin|etc|boot)/'
+        action: BLOCK
+        reason: "Writing to system directories is blocked"
+
+  - name: command_execution_security
+    description: Block dangerous shell commands
+    rules:
+      - if:
+          tool: execute_command
+          args_match:
+            cmd_pattern: '(rm -rf /|sudo rm|dd if=/dev/zero|mkfs|format|fdisk|shutdown|reboot)'
+        action: BLOCK
+        reason: "Dangerous system commands are blocked"

@@ -1,67 +1,69 @@
-version: '3.8'
-
 services:
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${SURAKSHA_PORT:-8000}:8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://user:password@postgres/antigravity
-      - REDIS_URL=redis://redis:6379/0
-      - SLACK_BOT_TOKEN=xoxbXXXXXXXXXXXXXXX
-      - SLACK_DEFAULT_CHANNEL=#general
-      # External policy configuration
-      - POLICIES_DIR=/app/policies
-      - POLICY_RELOAD_INTERVAL=60
-      - ENABLE_HOT_RELOAD=true
-    depends_on:
-      - postgres
-      - redis
+      DATABASE_URL: postgresql+asyncpg://suraksha:${POSTGRES_PASSWORD:?copy .env.example to .env}@postgres/suraksha
+      SURAKSHA_API_KEY: ${SURAKSHA_API_KEY:?copy .env.example to .env}
+      SURAKSHA_APPROVER_KEY: ${SURAKSHA_APPROVER_KEY:?copy .env.example to .env}
+      SURAKSHA_OPA_URL: http://opa:8181
+      SURAKSHA_PUBLIC_URL: ${SURAKSHA_PUBLIC_URL:-http://localhost:8000}
+      POLICIES_DIR: /policies
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_DEFAULT_CHANNEL: ${SLACK_DEFAULT_CHANNEL:-#ai-approvals}
+      APPROVAL_EMAIL_TO: ${APPROVAL_EMAIL_TO:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-suraksha@localhost}
     volumes:
-      - .:/app
-      # Mount external policies directory (read-only)
-      - ./external-policies:/app/policies:ro
-    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+      - ./config/policies:/policies:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      opa:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "suraksha", "health"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
 
-  # Alternative service with external policy mounting
-  api-external:
+  # Handles the Approve and Deny buttons: docker compose --profile slack up
+  slack-bot:
     build: .
-    ports:
-      - "8001:8000"
+    profiles: [slack]
+    command: python -m suraksha.slack_bot.bot
     environment:
-      - DATABASE_URL=postgresql+asyncpg://user:password@postgres/antigravity
-      - REDIS_URL=redis://redis:6379/0
-      - SLACK_BOT_TOKEN=xoxbXXXXXXXXXXXXXXX
-      - SLACK_DEFAULT_CHANNEL=#general
-      # External policy configuration
-      - POLICIES_DIR=/app/policies
-      - POLICY_RELOAD_INTERVAL=30
-      - ENABLE_HOT_RELOAD=true
-    depends_on:
-      - postgres
-      - redis
+      SURAKSHA_API_URL: http://api:8000
+      SURAKSHA_APPROVER_KEY: ${SURAKSHA_APPROVER_KEY:?copy .env.example to .env}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
+    depends_on: [api]
+    restart: unless-stopped
+
+  opa:
+    image: openpolicyagent/opa:1.23.3
+    command: run --server --addr=0.0.0.0:8181 --log-level=error /rego
     volumes:
-      # Mount external policies directory (read-only)
-      - ./my-policies:/app/policies:ro
-    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
-    profiles:
-      - external
+      - ./config/rego:/rego:ro
+    restart: unless-stopped
 
   postgres:
-    image: postgres:15
+    image: postgres:16-alpine
     environment:
-      - POSTGRES_USER=user
-      - POSTGRES_PASSWORD=password
-      - POSTGRES_DB=antigravity
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: suraksha
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: suraksha
     volumes:
       - postgres_data:/var/lib/postgresql/data
-
-  redis:
-    image: redis:7
-    ports:
-      - "6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U suraksha"]
+      interval: 2s
+      retries: 20
+    restart: unless-stopped
 
 volumes:
   postgres_data:
