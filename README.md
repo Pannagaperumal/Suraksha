@@ -2,6 +2,10 @@
 
 **A trust layer between AI agents and the tools they call. If it can't say yes, the action doesn't run.**
 
+[![Suraksha launch video: an AI agent tries to delete every customer, and is blocked](docs/launch.gif)](docs/launch.mp4)
+
+*Preview without sound. Click it for the full video with sound.*
+
 ## About
 
 AI agents can query databases, send email and move money. Suraksha checks each of those actions first and answers **allow**, **block** or **ask a person**. Every answer is recorded before the agent receives it.
