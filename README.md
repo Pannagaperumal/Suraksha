@@ -2,9 +2,9 @@
 
 **A trust layer between AI agents and the tools they call. If it can't say yes, the action doesn't run.**
 
-[![Suraksha launch video: an AI agent tries to delete every customer, and is blocked](docs/launch.jpg)](docs/launch.mp4)
+[![Suraksha launch video: an AI agent tries to delete every customer, and is blocked](docs/launch.gif)](docs/launch.mp4)
 
-*Click the picture to watch the video, about 30 seconds with sound.*
+*Preview without sound. Click it for the full video with sound.*
 
 ## About
 
